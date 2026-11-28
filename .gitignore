@@ -1,0 +1,10 @@
+__pycache__/
+*.pyc
+.venv/
+.DS_Store
+.streamlit/secrets.toml
+# Katılımcı verisi yanlışlıkla eklenmesin diye güvenlik önlemi:
+*katilimci*
+*participant*
+*.wav
+*.mp3
