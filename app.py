@@ -1,155 +1,174 @@
-from pathlib import Path
+import os
 import pandas as pd
 import streamlit as st
-from degerlendir import buyuk_unlu_uyumu, listeyi_degerlendir, ses_iskeleti, tr_kucult
+from degerlendir import (
+    denklik_tablosu_hesapla,
+    grup_ozeti_hazirla,
+    listeyi_degerlendir,
+    wordfreq_sozluk_olustur,
+)
 
 st.set_page_config(page_title="Türkçe Uyaran Değerlendirme Paneli", layout="wide")
 st.title("Türkçe Psikodilbilimsel Uyaran Değerlendirme Paneli")
 st.caption("Yalnızca uyaran listesi kontrolü içindir; katılımcı verisi içermez.")
 
 
-def csv_oku(kaynak) -> pd.DataFrame:
-    return pd.read_csv(kaynak, sep=None, engine="python", encoding="utf-8-sig")
+@st.cache_data(show_spinner=False)
+def dahili_sozluk_getir(boyut: int) -> pd.DataFrame:
+    return wordfreq_sozluk_olustur(sozcuk_sayisi=boyut)
 
-
-def varsayilan_dosya_bul(aday_yollar: list[str]) -> Path | None:
-    for yol in aday_yollar:
-        p = Path(yol)
-        if p.exists():
-            return p
-    return None
-
-
-varsayilan_uyaran = varsayilan_dosya_bul(["uyaranlar_v1.csv", "data/uyaranlar_v1.csv"])
-varsayilan_sozluk = varsayilan_dosya_bul(["referans_sozluk.csv", "data/referans_sozluk.csv"])
 
 with st.sidebar:
-    st.header("1. Veri Yükleme")
-    uyaran_dosya = st.file_uploader(
-        "Uyaran Listesi CSV (sütun: uyaran)", type=["csv"]
+    st.header("1. Referans Sözlükçe")
+    sozluk_kaynagi = st.radio(
+        "Birincil kaynak",
+        ["Otomatik Türkçe Sözlükçe (wordfreq)", "Kendi CSV Dosyamı Yükle"],
     )
-    if uyaran_dosya is None and varsayilan_uyaran:
-        st.success(f"GitHub'dan otomatik bulundu: `{varsayilan_uyaran}`")
 
-    sozluk_dosya = st.file_uploader(
-        "Referans Sözlükçe CSV (opsiyonel — komşuluk hesabı için)", type=["csv"]
+    sozluk_df = None
+    if sozluk_kaynagi == "Otomatik Türkçe Sözlükçe (wordfreq)":
+        sozluk_boyutu = st.slider(
+            "Sözlükçe büyüklüğü", min_value=10000, max_value=60000, value=40000, step=5000
+        )
+        with st.spinner("Türkçe referans sözlükçe hazırlanıyor..."):
+            sozluk_df = dahili_sozluk_getir(sozluk_boyutu)
+        st.caption(f"Hazır: {len(sozluk_df):,} yüzey biçim (Zipf sıklığı ile)")
+    else:
+        sozluk_dosya = st.file_uploader(
+            "Birincil Sözlükçe CSV (sütun: sozcuk)", type=["csv"]
+        )
+        if sozluk_dosya:
+            sozluk_df = pd.read_csv(sozluk_dosya, sep=None, engine="python")
+
+    sozluk2_dosya = st.file_uploader(
+        "İsteğe Bağlı 2. Sözlükçe CSV (örn. kök/TDK listesi)", type=["csv"]
     )
-    if sozluk_dosya is None and varsayilan_sozluk:
-        st.success(f"GitHub'dan otomatik bulundu: `{varsayilan_sozluk}`")
+    sozluk2_df = (
+        pd.read_csv(sozluk2_dosya, sep=None, engine="python")
+        if sozluk2_dosya is not None
+        else None
+    )
 
-    st.header("2. Komşuluk Eşikleri")
+    st.header("2. Uyaran Listesi")
+    uyaran_dosya = st.file_uploader("Uyaran Listesi CSV (sütun: uyaran)", type=["csv"])
+
+    st.header("3. Psödo Komşuluk Eşikleri")
     sik_esik_n = st.number_input(
-        "Yüksek Sıklıklı Sözcük Havuzu (İlk N)",
+        "Yüksek Sıklıklı Havuz (İlk N sözcük)",
         min_value=500,
         max_value=50000,
         value=5000,
         step=500,
     )
     max_sik_komsu = st.slider("İzin Verilen Maks. Sık Komşu (Lev=1)", 0, 5, 1)
-    min_old20 = st.slider("Minimum OLD20 / PLD20 Eşiği", 1.0, 3.5, 1.80, 0.05)
+    min_old20 = st.slider(
+        "Minimum OLD20 / PLD20 Eşiği",
+        1.0,
+        3.5,
+        1.65,
+        0.05,
+        help="4–5 harfli Türkçe yüzey biçim sözlüklerinde 1.60–1.75 bandı önerilir.",
+    )
 
-uyaran_kaynak = uyaran_dosya if uyaran_dosya is not None else varsayilan_uyaran
-sozluk_kaynak = sozluk_dosya if sozluk_dosya is not None else varsayilan_sozluk
+uyaran_df = None
+if uyaran_dosya is not None:
+    uyaran_df = pd.read_csv(uyaran_dosya, sep=None, engine="python")
+elif os.path.exists("uyaranlar_v1.csv"):
+    uyaran_df = pd.read_csv("uyaranlar_v1.csv", sep=None, engine="python")
+    st.info("Depodaki `uyaranlar_v1.csv` otomatik yüklendi.")
 
-if "calisti" not in st.session_state:
-    st.session_state["calisti"] = False
-
-if uyaran_kaynak is None:
-    st.info("Başlamak için sol menüden `uyaranlar_v1.csv` dosyasını yükleyin (veya GitHub deposuna ekleyin).")
-    st.stop()
-
-if st.button("Değerlendirmeyi Başlat", type="primary"):
-    st.session_state["calisti"] = True
-
-if not st.session_state["calisti"]:
-    st.info("Dosya hazır. Sonuçları görmek için yukarıdaki **Değerlendirmeyi Başlat** butonuna tıklayın.")
-    st.stop()
-
-uyaran_df = csv_oku(uyaran_kaynak).reset_index(drop=True)
-if "uyaran" not in uyaran_df.columns:
-    st.error("Uyaran dosyasında `uyaran` sütunu bulunmalıdır.")
-    st.stop()
-
-if sozluk_kaynak is not None:
-    sozluk_df = csv_oku(sozluk_kaynak)
-    if "sozcuk" not in sozluk_df.columns:
-        st.error("Referans sözlükçe dosyasında `sozcuk` sütunu bulunmalıdır.")
+if sozluk_df is not None and uyaran_df is not None:
+    if "sozcuk" not in sozluk_df.columns or "uyaran" not in uyaran_df.columns:
+        st.error("Referans dosyada 'sozcuk', uyaran dosyasında 'uyaran' sütunu bulunmalıdır.")
         st.stop()
 
-    with st.spinner("Komşuluk yoğunluğu metrikleri hesaplanıyor..."):
+    with st.spinner("Komşuluk yoğunluğu ve grup denklik testleri hesaplanıyor..."):
         rapor_df = listeyi_degerlendir(
             uyaran_df=uyaran_df,
             sozluk_df=sozluk_df,
+            sozluk2_df=sozluk2_df,
             sik_esik_ilk_n=int(sik_esik_n),
             max_sik_komsu=max_sik_komsu,
             min_old20=min_old20,
         )
 
-    for ekstra in ["cift_no", "grup", "somutluk_ort", "imgelem_ort", "goz2003_siklik"]:
-        if ekstra in uyaran_df.columns and ekstra not in rapor_df.columns:
-            rapor_df[ekstra] = uyaran_df[ekstra]
+    psodo_df = rapor_df[rapor_df["tur"] == "psodo"] if "tur" in rapor_df.columns else rapor_df
 
     c1, c2, c3, c4 = st.columns(4)
     c1.metric("Toplam Uyaran", len(rapor_df))
-    c2.metric("Eşiği Geçen", int((rapor_df["degerlendirme"] == "Uygun").sum()))
-    c3.metric("İnceleme Gereken", int((rapor_df["degerlendirme"] != "Uygun").sum()))
-    c4.metric("Ortalama OLD20/PLD20", round(rapor_df["old20_pld20"].mean(), 3))
+    c2.metric("Eşiği Geçen Psödo", int((psodo_df["degerlendirme"] == "Uygun").sum()))
+    c3.metric("Revizyon Gereken Psödo", int((psodo_df["degerlendirme"] != "Uygun").sum()))
+    c4.metric("Psödo Ort. OLD20/PLD20", round(psodo_df["old20_pld20"].mean(), 3))
 
-    if "tur" in rapor_df.columns:
-        st.subheader("Koşul Bazlı İstatistiksel Özet (Gerçek vs. Psödo)")
-        ozet = (
-            rapor_df.groupby("tur")[
-                ["uzunluk", "coltheart_n", "lev1_n", "old20_pld20", "sik_komsu_sayisi"]
-            ]
-            .agg(["mean", "std"])
-            .round(3)
+    tab1, tab2, tab3 = st.tabs(
+        ["Madde Bazlı Değerlendirme", "Koşul ve Grup Özetleri", "Grup Denklik Testleri"]
+    )
+
+    with tab1:
+        filtre_secim = st.radio(
+            "Gösterim",
+            ["Tümü", "Yalnızca Psödosözcükler", "Yalnızca Revizyon Gereken Psödosözcükler"],
+            horizontal=True,
         )
-        st.dataframe(ozet, use_container_width=True)
+        if filtre_secim == "Yalnızca Psödosözcükler":
+            gosterilecek = psodo_df
+        elif filtre_secim == "Yalnızca Revizyon Gereken Psödosözcükler":
+            gosterilecek = psodo_df[psodo_df["degerlendirme"] != "Uygun"]
+        else:
+            gosterilecek = rapor_df
 
-    st.subheader("Madde Bazlı Değerlendirme Tablosu")
-    sadece_riskli = st.checkbox("Yalnızca inceleme gereken maddeleri göster")
-    gosterilecek = (
-        rapor_df[rapor_df["degerlendirme"] != "Uygun"] if sadece_riskli else rapor_df
-    )
-    st.dataframe(gosterilecek, use_container_width=True)
-else:
-    st.warning(
-        "Referans sözlükçe (`referans_sozluk.csv`) henüz yüklenmediği için şu an yalnızca yapısal ve grup özetleri gösteriliyor. "
-        "Coltheart's N ve OLD20/PLD20 hesaplaması için sol menüden referans sözlükçe CSV yükleyin."
-    )
+        st.dataframe(gosterilecek, use_container_width=True, hide_index=True)
+        st.download_button(
+            label="Madde Raporunu CSV İndir",
+            data=rapor_df.to_csv(index=False).encode("utf-8-sig"),
+            file_name="uyaran_madde_raporu.csv",
+            mime="text/csv",
+        )
 
-    rapor_df = uyaran_df.copy()
-    rapor_df["uyaran_temiz"] = rapor_df["uyaran"].map(tr_kucult)
-    rapor_df["uzunluk"] = rapor_df["uyaran_temiz"].str.len()
-    rapor_df["iskelet"] = rapor_df["uyaran_temiz"].map(ses_iskeleti)
-    rapor_df["buyuk_unlu_uyumu"] = rapor_df["uyaran_temiz"].map(buyuk_unlu_uyumu)
+    with tab2:
+        if "tur" in rapor_df.columns:
+            st.subheader("Gerçek vs. Psödosözcük Karşılaştırması")
+            kosul_ozet = (
+                rapor_df.groupby("tur")
+                .agg(
+                    n=("uyaran", "count"),
+                    uzunluk_ort=("uzunluk", "mean"),
+                    uzunluk_ss=("uzunluk", "std"),
+                    coltheart_n_ort=("coltheart_n", "mean"),
+                    lev1_n_ort=("lev1_n", "mean"),
+                    old20_ort=("old20_pld20", "mean"),
+                    old20_ss=("old20_pld20", "std"),
+                    sik_komsu_ort=("sik_komsu_sayisi", "mean"),
+                )
+                .round(3)
+                .reset_index()
+            )
+            st.dataframe(kosul_ozet, use_container_width=True, hide_index=True)
 
-    c1, c2, c3 = st.columns(3)
-    c1.metric("Toplam Uyaran", len(rapor_df))
-    c2.metric("Ünlü Uyumuna Uyan", int(rapor_df["buyuk_unlu_uyumu"].sum()))
-    c3.metric("Ortalama Uzunluk", round(rapor_df["uzunluk"].mean(), 2))
-
-    if "grup" in rapor_df.columns and "tur" in rapor_df.columns:
-        st.subheader("Grup Bazlı Özet (Gerçek Sözcükler)")
-        sayisal = [
-            col
-            for col in ["uzunluk", "imgelem_ort", "somutluk_ort", "goz2003_siklik"]
-            if col in rapor_df.columns
-        ]
-        gercek_df = rapor_df[rapor_df["tur"] == "gercek"]
-        if sayisal and not gercek_df.empty:
-            st.dataframe(
-                gercek_df.groupby("grup")[sayisal].agg(["mean", "std"]).round(2),
-                use_container_width=True,
+        grup_ozet = grup_ozeti_hazirla(rapor_df)
+        if not grup_ozet.empty:
+            st.subheader("4 Gerçek Sözcük Grubu Özeti")
+            st.dataframe(grup_ozet, use_container_width=True, hide_index=True)
+            st.download_button(
+                label="Grup Özetini CSV İndir",
+                data=grup_ozet.to_csv(index=False).encode("utf-8-sig"),
+                file_name="grup_ozeti.csv",
+                mime="text/csv",
             )
 
-    st.subheader("Yüklenen Uyaran Tablosu")
-    st.dataframe(rapor_df, use_container_width=True)
-
-csv_cikti = rapor_df.to_csv(index=False).encode("utf-8-sig")
-st.download_button(
-    label="Raporu CSV Olarak İndir",
-    data=csv_cikti,
-    file_name="uyaran_degerlendirme_raporu.csv",
-    mime="text/csv",
-)
+    with tab3:
+        denklik_df = denklik_tablosu_hesapla(rapor_df)
+        if not denklik_df.empty:
+            st.subheader("4 Grup Arası İstatistiksel Denklik (ANOVA & Kruskal-Wallis)")
+            st.caption(
+                "Amaç: Somutluk ve sıklıkta anlamlı fark (p < 0.05) oluşurken, harf uzunluğu ve OLD20 gibi kontrol değişkenlerinde denge (p >= 0.05) sağlamaktır."
+            )
+            st.dataframe(denklik_df, use_container_width=True, hide_index=True)
+            st.download_button(
+                label="Denklik Tablosunu CSV İndir",
+                data=denklik_df.to_csv(index=False).encode("utf-8-sig"),
+                file_name="grup_denklik_testleri.csv",
+                mime="text/csv",
+            )
+else:
+    st.info("Sol menüden uyaran listesi CSV dosyasını yükleyin.")
