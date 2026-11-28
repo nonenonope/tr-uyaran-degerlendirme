@@ -1,3 +1,6 @@
 streamlit>=1.35.0
 pandas>=2.2.0
+numpy>=1.26.0
+scipy>=1.13.0
 rapidfuzz>=3.9.0
+wordfreq>=3.1.1
