@@ -31,8 +31,7 @@ st.caption("Yalnızca uyaran listesi kontrolü içindir; katılımcı verisi iç
 @st.cache_data(show_spinner=False)
 
 def dahili_sozluk_getir(boyut: int) -> pd.DataFrame:
-
-return wordfreq_sozluk_olustur(sozcuk_sayisi=boyut)
+  return wordfreq_sozluk_olustur(sozcuk_sayisi=boyut)
 
 
 
