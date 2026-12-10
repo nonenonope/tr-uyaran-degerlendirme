@@ -72,9 +72,9 @@ with st.sidebar:
 
 uyaran_df = None
 if uyaran_dosya is not None:
-    uyaran_df = pd.read_csv(uyaran_dosya, sep=None, engine="python")
+    uyaran_df = pd.read_csv(uyaran_dosya, sep=None, engine="python", encoding="utf-8-sig")
 elif os.path.exists("uyaranlar_v1.csv"):
-    uyaran_df = pd.read_csv("uyaranlar_v1.csv", sep=None, engine="python")
+    uyaran_df = pd.read_csv("uyaranlar_v1.csv", sep=None, engine="python", encoding="utf-8-sig")
     st.info("Depodaki `uyaranlar_v1.csv` otomatik yüklendi.")
 
 if sozluk_df is not None and uyaran_df is not None:
