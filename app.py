@@ -38,13 +38,13 @@ with st.sidebar:
             "Birincil Sözlükçe CSV (sütun: sozcuk)", type=["csv"]
         )
         if sozluk_dosya:
-            sozluk_df = pd.read_csv(sozluk_dosya, sep=None, engine="python")
+            sozluk_df = pd.read_csv(sozluk_dosya, sep=None, engine="python", encoding="utf-8-sig")
 
     sozluk2_dosya = st.file_uploader(
         "İsteğe Bağlı 2. Sözlükçe CSV (örn. kök/TDK listesi)", type=["csv"]
     )
     sozluk2_df = (
-        pd.read_csv(sozluk2_dosya, sep=None, engine="python")
+        pd.read_csv(sozluk2_dosya, sep=None, engine="python", encoding="utf-8-sig")
         if sozluk2_dosya is not None
         else None
     )
